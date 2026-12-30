@@ -1,0 +1,10 @@
+[package]
+name = "stellaris_census"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+bitflags = { version = "2.13.3", features = ["serde"] }
+jomini = "0.39.3"
+serde = "1.0.230"
+serde_json = "1.0.157"
