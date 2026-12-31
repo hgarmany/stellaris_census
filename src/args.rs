@@ -2,13 +2,9 @@ use std::{
 	collections::HashSet,
 	env,
 	error::Error,
-	fmt,
+	fs,
 	fs::File,
-	io,
-	path::{
-		Path,
-		PathBuf
-	}
+	path::PathBuf
 };
 
 use serde::{
@@ -16,7 +12,7 @@ use serde::{
 	Deserialize
 };
 
-use crate::args::SettingsError::CurrentExe;
+use crate::error::SettingsError;
 
 const META: &str = "meta";
 
@@ -28,43 +24,15 @@ enum ArgType {
 	SourcePath
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Settings {
-	localizations: HashSet<PathBuf>,
+	pub localizations: HashSet<PathBuf>,
 	#[serde(skip)]
-	sources: HashSet<PathBuf>,
+	pub sources: HashSet<PathBuf>,
 	target_countries: HashSet<u32>,
 	#[serde(skip)]
 	output: Option<PathBuf>
 }
-
-#[derive(Debug)]
-pub(crate) enum SettingsError {
-	CurrentExe { source: io::Error },
-	InvalidCountryId { value: String },
-	InvalidOption { option: String },
-	MissingValue { option: String },
-	NoParent { path: String }
-}
-
-impl fmt::Display for SettingsError {
-	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-		match self {
-			SettingsError::CurrentExe { source } =>
-				write!(f, "{source:?}"),
-			SettingsError::InvalidCountryId { value } =>
-				write!(f, "{value:?} is not a valid country id"),
-			SettingsError::InvalidOption { option } =>
-				write!(f, "{option} is not a valid option"),
-			SettingsError::MissingValue { option } =>
-				write!(f, "{option} requires a value"),
-			SettingsError::NoParent { path } =>
-				write!(f, "{path} has no parent directory")
-		}
-	}
-}
-
-impl Error for SettingsError {}
 
 fn is_option_format(arg: &str) -> bool {
 	arg.len() == 2 && arg.starts_with('-') ||
@@ -75,9 +43,7 @@ fn path_from_exe(path: &str) -> Result<PathBuf, SettingsError> {
 	let exe = env::current_exe()
 		.map_err(|source| SettingsError::CurrentExe { source })?;
 	let exe_dir = exe.parent()
-		.ok_or_else(|| SettingsError::NoParent {
-			path: exe.display().to_string()
-		})?;
+		.ok_or_else(|| SettingsError::NoParent { path: exe.clone() })?;
 	
 	Ok(exe_dir.join(path))
 }
@@ -113,9 +79,11 @@ impl Settings {
 	pub fn parse_args(args: Vec<String>) -> Result<Self, SettingsError> {
 		let mut arg_type = ArgType::SourcePath;
 		let mut pending_option: Option<String> = None;
-		let mut settings = Settings::default();
 
-		let settings_path = path_from_exe(META)?;
+		let settings_path: PathBuf = path_from_exe(META)?;
+		let mut settings = fs::read_to_string(&settings_path).ok()
+			.and_then(|buffer| serde_json::from_str::<Settings>(&buffer).ok())
+			.unwrap_or_default();
 
 		// separate arguments into groups
 		for arg in args.iter() {
@@ -150,6 +118,11 @@ impl Settings {
 						pending_option = None;
 					},
 					arg => {
+						if is_option_format(arg) {
+							return Err(SettingsError::InvalidOption {
+								option: String::from(arg)
+							});
+						}
 						settings.push_to_settings(&mut arg_type, arg)?;
 						pending_option = None;
 					}
