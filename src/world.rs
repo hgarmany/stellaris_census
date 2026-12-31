@@ -5,7 +5,7 @@ use serde::{
 };
 
 bitflags! {
-	#[derive(Clone, Copy, Default, Eq, PartialEq, Serialize, Deserialize)]
+	#[derive(Debug, Clone, Copy, Default, Eq, PartialEq, Serialize, Deserialize)]
 	pub struct WorldType: u8 {
 		const PRE_FTL		= 0b00000001;
 		const PRE_SAPIENT	= 0b00000010;
@@ -17,7 +17,7 @@ bitflags! {
 	}
 }
 
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct World {
 	pub w_type: WorldType,
 	pub stellaris_id: u32,

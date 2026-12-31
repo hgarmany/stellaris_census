@@ -22,6 +22,13 @@ use localization::{
 };
 
 fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
+	if args.len() < 1 {
+		println!("usage: stellaris_census save_file_1 \
+			[save_file_2 ...] [-c country_id_1 ...] \
+			[-l localization_dir_1 ...] [-o output_file]");
+		return Ok(());
+	}
+
 	// parse command line arguments
 	let settings = Settings::parse_args(args)?;
 
@@ -33,8 +40,13 @@ fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
 
 	// read sources into census
 	for source in settings.sources.iter() {
+		// IF Census can import directly, then do so
+
+		// ELSE Try Stellaris save import
 		let import = RawSave::import(source)?;
-		println!("{import:?}");
+		//println!("{import:?}");
+		let worlds = import.init_worlds(&localizations);
+		println!("{worlds:?}");
 	}
 
 	// write to command line or output file

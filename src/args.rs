@@ -43,7 +43,7 @@ fn path_from_exe(path: &str) -> Result<PathBuf, SettingsError> {
 	let exe = env::current_exe()
 		.map_err(|source| SettingsError::CurrentExe { source })?;
 	let exe_dir = exe.parent()
-		.ok_or_else(|| SettingsError::NoParent { path: exe.clone() })?;
+		.ok_or( SettingsError::NoParent { path: exe.clone() })?;
 	
 	Ok(exe_dir.join(path))
 }

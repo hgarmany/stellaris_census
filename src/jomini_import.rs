@@ -1,11 +1,17 @@
 use std::{
+	cell::RefCell,
 	collections::{
 		HashMap,
 		HashSet
 	},
+	io::{
+		Seek,
+		SeekFrom
+	},
 	fmt,
 	fs::File,
-	path::PathBuf
+	path::PathBuf,
+	rc::Rc
 };
 
 use jomini::{
@@ -26,16 +32,17 @@ use serde::{
 use zip::ZipArchive;
 
 use crate::{
+	census::SharedMap,
 	date::Date,
-	error::SaveReadError
+	error::SaveReadError,
+	localization::LocalizationMap,
+	world::{
+		World,
+		WorldType
+	}
 };
 
 type U32Map<T> = HashMap<u32, T>;
-
-
-
-
-
 
 #[derive(Debug)]
 pub struct RawSaveOptional<T>(pub Option<T>);
@@ -206,9 +213,69 @@ where
 		.collect())
 }
 
+// deserialization of colony list
 
+fn deserialize_species_information<'de, D>(deserializer: D)
+	-> Result<U32Map<u32>, D::Error>
+where
+	D: Deserializer<'de>
+{
+	let wrapped = RawSaveOptional::<U32Map<RawSaveSpeciesCount>>
+		::deserialize(deserializer)?;
 
+	Ok(wrapped
+		.0
+		.unwrap_or_default()
+		.into_iter()
+		.map(|(species_id, count)| (species_id, count.num_pops))
+		.collect())
+}
 
+// deserialization of station list
+
+#[derive(Debug, JominiDeserialize)]
+struct RawSaveFleetCombat {
+	coordinate: Option<RawCoordinate>
+}
+
+#[derive(Debug, JominiDeserialize)]
+struct RawSaveFleetProperties {
+	station: Option<bool>
+}
+
+#[derive(Debug, JominiDeserialize)]
+struct RawSaveFleet {
+	combat: Option<RawSaveFleetCombat>,
+	properties: Option<RawSaveFleetProperties>
+}
+
+fn deserialize_station_system_map<'de, D>(deserializer: D)
+	-> Result<U32Map<u32>, D::Error>
+where
+	D: Deserializer<'de>
+{
+	let fleets = U32Map::<RawSaveOptional<RawSaveFleet>>
+		::deserialize(deserializer)?;
+
+	Ok(fleets
+		.into_iter()
+		.filter_map(|(fleet_id, optional_fleet)| {
+			let fleet = optional_fleet.0?;
+
+			if fleet.properties.as_ref()?.station != Some(true) {
+				return None;
+			}
+
+			let system_id = fleet.combat
+				.as_ref()?
+				.coordinate
+				.as_ref()?
+				.origin?;
+
+			Some((fleet_id, system_id))
+		})
+		.collect())
+}
 
 
 
@@ -219,16 +286,16 @@ struct RawSavePlayer {
 }
 
 #[derive(Debug, JominiDeserialize)]
-struct RawSaveNameVariable {
-	key: String,
-	value: RawSaveName
+pub struct RawSaveNameVariable {
+	pub key: String,
+	pub value: RawSaveName
 }
 
 #[derive(Debug, JominiDeserialize)]
-struct RawSaveName {
-	key: String,
-	variables: Option<Vec<RawSaveNameVariable>>,
-	literal: Option<bool>
+pub struct RawSaveName {
+	pub key: String,
+	pub variables: Option<Vec<RawSaveNameVariable>>,
+	pub literal: Option<bool>
 }
 
 #[derive(Debug, JominiDeserialize)]
@@ -271,7 +338,8 @@ struct RawPlanetFlags {
 #[derive(Debug, JominiDeserialize)]
 struct RawSavePlanet {
 	colony: Option<u32>,
-	planet_class: String,
+	#[jomini(alias = "planet_class")]
+	class: String,
 	colonize_date: Option<Date>,
 	#[jomini(
 		alias = "coordinate",
@@ -286,6 +354,31 @@ struct RawSavePlanet {
 }
 
 #[derive(Debug, JominiDeserialize)]
+struct RawSaveSpeciesCount {
+	num_pops: u32
+}
+
+#[derive(Debug, JominiDeserialize)]
+struct RawSaveColony {
+	colonizing_species: Option<u32>,
+	species_refs: Option<HashSet<u32>>,
+	#[jomini(default, deserialize_with = "deserialize_species_information")]
+	species_information: U32Map<u32>,
+	#[jomini(
+		alias = "carrier",
+		default,
+		deserialize_with = "deserialize_planet_reference"
+	)]
+	planet: Option<u32>,
+}
+
+#[derive(Debug, JominiDeserialize)]
+struct RawSaveSystem {
+	name: Option<RawSaveName>,
+	colonies: Option<HashSet<u32>>,
+}
+
+#[derive(Debug, JominiDeserialize)]
 pub struct RawSave {
 	date: Date,
 	mods: Vec<String>,
@@ -296,12 +389,27 @@ pub struct RawSave {
 	#[jomini(alias = "country")]
 	countries: U32Map<RawSaveOptional<RawSaveCountry>>,
 	#[jomini(default, deserialize_with = "deserialize_planets")]
-	planets: U32Map<RawSavePlanet>
+	planets: U32Map<RawSavePlanet>,
+	#[jomini(alias = "colony")]
+	colonies: U32Map<RawSaveColony>,
+	#[jomini(alias = "galactic_object")]
+	stars: U32Map<RawSaveSystem>,
+	#[jomini(
+		alias = "fleet",
+		default,
+		deserialize_with = "deserialize_station_system_map"
+	)]
+	station_system_map: U32Map<u32>
+}
+
+struct Player {
+	name: String,
+	country_id: u32
 }
 
 impl RawSave {
 	pub fn import(path: &PathBuf) -> Result<RawSave, SaveReadError> {
-		let file = File::open(path)
+		let mut file = File::open(path)
 			.map_err(|source| SaveReadError::new(path, "open", source))?;
 
 		if let Ok(mut archive) = ZipArchive::new(&file) {
@@ -312,8 +420,92 @@ impl RawSave {
 			from_utf8_reader(gamestate)
 				.map_err(|source| SaveReadError::new(path, "parse", source))
 		} else {
+			file.seek(SeekFrom::Start(0))
+				.map_err(|source| SaveReadError::new(path, "rewind", source))?;
 			from_utf8_reader(&file)
 				.map_err(|source| SaveReadError::new(path, "parse", source))
 		}
+	}
+
+	pub fn init_players(&self) -> Vec<Player> {
+		self.players.iter().filter_map(|player| {
+			Some(Player {
+				name: player.name.clone().unwrap_or(String::from("Player")),
+				country_id: player.country?
+			})
+		}).collect()
+	}
+
+	pub fn init_worlds(&self, localization: &LocalizationMap)
+		-> SharedMap<World>
+	{
+		let date = Date::convert_date_to_epoch_time(&self.date);
+
+		let worlds: SharedMap<World> = self.colonies.iter()
+			.filter_map(|(world_id, world)| {
+				let planet_id = world.planet?;
+				let planet = self.planets.get(&planet_id)?;
+
+				let star_id = planet.system?;
+
+				let name = planet.name.as_ref()
+					.map(|name| localization.resolve_name(name))
+					.unwrap_or(String::from("Unnamed World"));
+
+				let founding_date = match planet.colonize_date.as_ref() {
+					Some(date) => Date::convert_date_to_epoch_time(date),
+					None => i32::MAX
+				};
+
+				let class = localization.lookup(&planet.class)
+					.unwrap_or(planet.class.clone());
+
+				let mut flags = WorldType::default();
+
+				if let Some(raw_flags) = planet.flags.as_ref() {
+					if raw_flags.pre_ftl_default.unwrap_or_default() != 0 {
+						flags.insert(WorldType::PRE_FTL);
+					}
+					if raw_flags.pre_sapient_planet.unwrap_or_default() != 0 {
+						flags.insert(WorldType::PRE_SAPIENT);
+					}
+					if raw_flags.megastructure.unwrap_or_default() != 0 {
+						flags.insert(WorldType::MEGASTRUCTURE);
+					}
+					if raw_flags.habitat.unwrap_or_default() != 0 {
+						flags.insert(WorldType::HABITAT);
+					}
+				}
+
+				if ["city", "hive", "machine"].iter()
+					.any(|class| planet.class.contains(class)) {
+					flags.insert(WorldType::ECUMENOPOLIS);
+				}
+
+				if planet.controller != planet.owner {
+					flags.insert(WorldType::OCCUPIED);
+				}
+
+				if world.colonizing_species.is_some() {
+					flags.insert(WorldType::IN_PROGRESS);
+				}
+				
+				Some((
+					*world_id,
+					Rc::new(RefCell::new(World::from_save(
+						name,
+						*world_id,
+						star_id,
+						planet.owner,
+						planet.controller,
+						founding_date,
+						date,
+						class,
+						flags
+					)))	
+				))
+			}).collect();
+		
+		worlds
 	}
 }
