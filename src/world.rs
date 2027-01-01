@@ -4,6 +4,8 @@ use serde::{
 	Deserialize
 };
 
+use crate::version::VersionedData;
+
 bitflags! {
 	#[derive(Debug, Clone, Copy, Default, Eq, PartialEq, Serialize, Deserialize)]
 	pub struct WorldType: u8 {
@@ -26,7 +28,6 @@ pub struct World {
 	pub controller: u32,
 
 	pub founding_date: i32, // # days after/before Stellaris epoch
-	pub last_update: i32, // # days after/before Stellaris epoch
 
 	pub name: String,
 	pub class: String,
@@ -41,7 +42,6 @@ impl World {
 		owner: Option<u32>,
 		controller: Option<u32>,
 		founding_date: i32,
-		last_update: i32,
 		class: String,
 		w_type: WorldType
 	) -> Self
@@ -53,14 +53,15 @@ impl World {
 			owner: owner.unwrap_or(u32::MAX),
 			controller: controller.unwrap_or(u32::MAX),
 			founding_date,
-			last_update,
 			name,
 			class,
 			notes: String::new(),
 		}
 	}
+}
 
-	pub fn equals(&self, other: &World) -> bool {
+impl VersionedData for World {
+	fn equals(&self, other: &World) -> bool {
 		self.w_type == other.w_type &&
 		self.stellaris_id == other.stellaris_id &&
 		self.system == other.system &&

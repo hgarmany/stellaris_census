@@ -42,6 +42,16 @@ impl fmt::Display for DateError {
 
 impl std::error::Error for DateError {}
 
+impl Default for Date {
+	fn default() -> Self {
+		Self {
+			year: 2200,
+			month: 1,
+			day: 1
+		}
+	}
+}
+
 impl FromStr for Date {
 	type Err = DateError;
 

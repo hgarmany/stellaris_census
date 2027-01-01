@@ -8,7 +8,6 @@ use std::{
 #[derive(Debug)]
 pub(crate) enum LocalizationError {
 	InvalidRoot { path: PathBuf, source: io::Error },
-	InvalidLocalization { path: PathBuf, line: u32, source: io::Error },
 	ReadFailure { path: PathBuf, source: io::Error }
 }
 
@@ -16,12 +15,11 @@ impl fmt::Display for LocalizationError {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		match self {
 			LocalizationError::InvalidRoot { path, source } =>
-				write!(f, "{} is an invalid localization root: {source:?}",
-					path.display()),
-			LocalizationError::InvalidLocalization { path, line, source } =>
-				write!(f, "{source:?} {}:{line}", path.display()),
+				write!(f, "{} is an invalid localization root: {}",
+					path.display(), source.to_string()),
 			LocalizationError::ReadFailure { path, source } =>
-				write!(f, "failed to parse {}: {source:?}", path.display())
+				write!(f, "failed to parse {}: {}",
+					path.display(), source.to_string())
 		}
 	}
 }
@@ -38,7 +36,7 @@ pub struct SaveReadError {
 impl fmt::Display for SaveReadError {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		write!(f, "failed to {} save '{}': {}",
-			self.action, self.path.display(), self.source)
+			self.action, self.path.display(), self.source.to_string())
 	}
 }
 
@@ -73,7 +71,7 @@ impl fmt::Display for SettingsError {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		match self {
 			SettingsError::CurrentExe { source } =>
-				write!(f, "{source:?}"),
+				write!(f, "{}", source.to_string()),
 			SettingsError::InvalidCountryId { value } =>
 				write!(f, "{value:?} is not a valid country id"),
 			SettingsError::InvalidOption { option } =>

@@ -1,5 +1,4 @@
 use std::{
-	cell::RefCell,
 	collections::{
 		HashMap,
 		HashSet
@@ -36,14 +35,18 @@ use crate::{
 		CensusEntry,
 		CensusSet,
 		Player,
-		SharedMap
+		VMap
 	},
-	country::Country,
+	country::{
+		Country,
+		CountryType
+	},
 	date::Date,
 	error::SaveReadError,
 	localization::LocalizationMap,
 	species::Species,
 	star::Star,
+	version::VersionHistory,
 	world::{
 		World,
 		WorldType
@@ -323,7 +326,7 @@ struct RawSaveCountry {
 	built_species_ref: Option<u32>,
 	starting_system: Option<u32>,
 	owned_planets: Option<HashSet<u32>>,
-	#[jomini(alias = "type")]
+	#[jomini(alias = "customization")]
 	country_type: Option<String>,
 	preftl_age: Option<String>,
 	#[jomini(
@@ -461,9 +464,7 @@ impl RawSave {
 	 * @param [in] localization Translation map for RawSaveName objects
 	 * @returns A map of mutable World objects
 	 */
-	pub fn init_worlds(&self, localization: &LocalizationMap)
-		-> SharedMap<World>
-	{
+	pub fn init_worlds(&self, localization: &LocalizationMap) -> VMap<World> {
 		let date = Date::convert_date_to_epoch_time(&self.date);
 		
 		// translate RawSaveColony and RawSavePlanet data to World objects
@@ -518,17 +519,19 @@ impl RawSave {
 				
 				Some((
 					*world_id,
-					Rc::new(RefCell::new(World::from_save(
-						name,
-						*world_id,
-						star_id,
-						planet.owner,
-						planet.controller,
-						founding_date,
-						date,
-						class,
-						flags
-					)))	
+					VersionHistory::new(
+						World::from_save(
+							name,
+							*world_id,
+							star_id,
+							planet.owner,
+							planet.controller,
+							founding_date,
+							class,
+							flags
+						),
+						date
+					)
 				))
 			}).collect()
 	}
@@ -539,9 +542,7 @@ impl RawSave {
 	 * @param [in] localization Translation map for RawSaveName objects
 	 * @returns A map of mutable Star objects
 	 */
-	pub fn init_stars(&self, localization: &LocalizationMap)
-		-> SharedMap<Star>
-	{
+	pub fn init_stars(&self, localization: &LocalizationMap) -> VMap<Star> {
 		let date = Date::convert_date_to_epoch_time(&self.date);
 
 		// translate RawSaveSystem data to Star objects
@@ -553,12 +554,14 @@ impl RawSave {
 
 				Some((
 					*star_id,
-					Rc::new(RefCell::new(Star::from_save(
-						name,
-						*star_id,
-						planets,
+					VersionHistory::new(
+						Star::from_save(
+							name,
+							*star_id,
+							planets
+						),
 						date
-					)))	
+					)	
 				))
 			}).collect()
 	}
@@ -569,8 +572,7 @@ impl RawSave {
 	 * @param [in] localization Translation map for RawSaveName objects
 	 * @returns A map of mutable Species objects
 	 */
-	pub fn init_species(&self, localization: &LocalizationMap)
-		-> SharedMap<Species>
+	pub fn init_species(&self, localization: &LocalizationMap) -> VMap<Species>
 	{
 		let date = Date::convert_date_to_epoch_time(&self.date);
 		
@@ -585,13 +587,15 @@ impl RawSave {
 
 				Some((
 					*species_id,
-					Rc::new(RefCell::new(Species::from_save(
-						name,
-						*species_id,
-						species.base_ref,
-						homeworld,
+					VersionHistory::new(
+						Species::from_save(
+							name,
+							*species_id,
+							species.base_ref,
+							homeworld
+						),
 						date
-					)))	
+					)	
 				))
 			}).collect()
 	}
@@ -603,7 +607,7 @@ impl RawSave {
 	 * @returns A map of mutable Country objects
 	 */
 	pub fn init_countries(&self, localization: &LocalizationMap)
-		-> SharedMap<Country>
+		-> VMap<Country>
 	{
 		let date = Date::convert_date_to_epoch_time(&self.date);
 		
@@ -618,6 +622,15 @@ impl RawSave {
 				let name = localization.resolve_name(
 					country.name.as_ref(), "Unnamed Country");
 
+				let c_type = match country.country_type.clone()
+					.unwrap_or_default().as_str()
+				{
+					"default" => CountryType::Default,
+					"hive_minds" => CountryType::HiveMind,
+					"machines" => CountryType::Machines,
+					_ => CountryType::Default
+				};
+
 				// match country stations to the systems they claim
 				let owned_systems = country.fleets.iter()
 					.filter_map(|fleet_id|
@@ -626,17 +639,20 @@ impl RawSave {
 				
 				Some((
 					*country_id,
-					Rc::new(RefCell::new(Country::new(
-						name,
-						country.capital,
-						country.founder_species_ref,
-						country.built_species_ref,
-						country.starting_system,
-						date,
-						owned_worlds,
-						owned_systems,
-						country.owned_species_ref.clone()
-					)))	
+					VersionHistory::new(
+						Country::new(
+							name,
+							c_type,
+							country.capital,
+							country.founder_species_ref,
+							country.built_species_ref,
+							country.starting_system,
+							owned_worlds,
+							owned_systems,
+							country.owned_species_ref.clone()
+						),
+						date
+					)	
 				))
 			}).collect()
 	}

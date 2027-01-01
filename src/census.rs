@@ -1,10 +1,13 @@
 use std::{
-	cell::RefCell,
 	collections::{
 		HashMap,
 		HashSet
 	},
-	io,
+	io::{
+		self,
+		BufRead,
+		BufReader
+	},
 	fs::File,
 	path::PathBuf,
 	rc::Rc
@@ -22,11 +25,9 @@ use crate::{
 	localization::LocalizationMap,
 	species::Species,
 	star::Star,
+	version::VersionHistory,
 	world::World
 };
-
-pub type Shared<T> = Rc<RefCell<T>>;
-pub type SharedMap<T> = HashMap<u32, Shared<T>>;
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Player {
@@ -44,16 +45,17 @@ pub struct CensusEntry {
 	pub species: u32
 }
 
+pub type VMap<T> = HashMap<u32, VersionHistory<T>>;
 pub type CensusSet = HashSet<Rc<CensusEntry>>;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Census {
 	date: Date,
 	players: Vec<Player>,
-	worlds: SharedMap<World>,
-	stars: SharedMap<Star>,
-	species: SharedMap<Species>,
-	countries: SharedMap<Country>,
+	worlds: VMap<World>,
+	stars: VMap<Star>,
+	species: VMap<Species>,
+	countries: VMap<Country>,
 	#[serde(skip)]
 	entries: CensusSet,
 	country_census_map: HashMap<u32, CensusSet>
@@ -69,12 +71,12 @@ impl Census {
 			let Some(country) = self.countries.get(country_id) else {
 				continue;
 			};
-			let country = country.borrow();
+			let country = country.current();
 
 			// identify worlds to be included in this country's census
 			let mut target_worlds = country.owned_worlds.clone();
 			for (&world_id, world) in &self.worlds {
-				if country.owned_systems.contains(&world.borrow().system) {
+				if country.owned_systems.contains(&world.current().system) {
 					target_worlds.insert(world_id);
 				}
 			}
@@ -92,7 +94,8 @@ impl Census {
 	 *
 	 * @param [in] save RawSave deserialization of imported data
 	 * @param [in] localization Translation unit for all RawSaveName objects
-	 * @param [in] country_ids IDs of countries to be documented in 
+	 * @param [in] country_ids IDs of countries to be documented in
+	 * @returns The new Census object
 	 */
 	pub fn from_raw_save(
 		save: &RawSave,
@@ -118,13 +121,63 @@ impl Census {
 		result
 	}
 
+	/**
+	 * Deserialize the contents of a file into complete Census data.
+	 * 
+	 * @param [in] in_path Path of the file to be read from
+	 * @returns The new Census object, or an I/O error
+	 */
+	pub fn import(in_path: &PathBuf) -> Result<Self, io::Error> {
+		let in_file = File::open(in_path)?;
+
+		const ZSTD_MAGIC_NUMS: [u8; 4] = [0x28, 0xb5, 0x2f, 0xfd];
+		let mut reader = BufReader::new(in_file);
+
+		if reader.fill_buf()?.starts_with(&ZSTD_MAGIC_NUMS) {
+			let decoder = zstd::stream::Decoder::new(reader)?;
+			rmp_serde::from_read(decoder)
+				.map_err(io::Error::other)
+		} else {
+			serde_json::from_reader(reader)
+				.map_err(io::Error::other)
+		}
+		
+	}
+
+	/**
+	 * Export a compressed, machine-readable serialization of the Census data.
+	 * 
+	 * @param [in] out_path Path of the file to be written to
+	 * @returns Any I/O error that may occur during export
+	 */
 	pub fn export(&self, out_path: &PathBuf) -> Result<(), io::Error> {
+		let out_file = File::create(out_path)?;
+		let mut encoder = zstd::stream::Encoder::new(out_file, 10)?;
+
+		rmp_serde::encode::write(&mut encoder, &self)
+			.map_err(io::Error::other)?;
+
+		encoder.finish()?;
+
+		Ok(())
+	}
+
+	/**
+	 * Export a human-readable serialization of the Census data.
+	 * 
+	 * @param [in] out_path Path of the file to be written to
+	 * @returns Any I/O error that may occur during export
+	 */
+	pub fn export_json(&self, out_path: &PathBuf) -> Result<(), io::Error> {
 		let out_file = File::create(out_path)?;
 		serde_json::to_writer_pretty(out_file, &self)?;
 
 		Ok(())
 	}
 
+	/**
+	 * Print to the command line the country-mapped pop counts in the census.
+	 */
 	pub fn print(&self) {
 		println!("Date: {}", self.date.to_string());
 
@@ -134,7 +187,7 @@ impl Census {
 					{}", player.name, player.country_id);
 				continue;
 			};
-			let country = country.borrow();
+			let country = country.current();
 
 			// print player header
 			println!("Player #{}: {}, {}",
@@ -153,11 +206,11 @@ impl Census {
 				let Some(system) = self.stars.get(system_id) else {
 					continue;
 				};
-				let system = system.borrow();
+				let system = system.current();
 
-				let worlds: SharedMap<World> = self.worlds.iter()
-					.filter(|(_, world)| world.borrow().system == *system_id)
-					.map(|(k, v)| (k.clone(), Rc::clone(v)))
+				let worlds: VMap<World> = self.worlds.iter()
+					.filter(|(_, world)| world.current().system == *system_id)
+					.map(|(k, v)| (k.clone(), v.clone()))
 					.collect();
 				if worlds.len() == 0 {
 					continue;
@@ -167,7 +220,7 @@ impl Census {
 				println!("\t{}", system.name.to_uppercase());
 
 				for (world_id, world) in worlds.iter() {
-					let world = world.borrow();
+					let world = world.current();
 					
 					let date = Date::convert_epoch_time_to_date(
 						world.founding_date);
@@ -182,7 +235,7 @@ impl Census {
 					if world.owner != player.country_id {
 						if let Some(country) = self.countries.get(&world.owner)
 						{
-							println!("\t\t{}", country.borrow().name);
+							println!("\t\t{}", country.current().name);
 						}
 					}
 
@@ -196,7 +249,7 @@ impl Census {
 						else {
 							continue;
 						};
-						let species = species.borrow();
+						let species = species.current();
 
 						// print pop count for species
 						println!("\t\t\t({}) {}: {}",

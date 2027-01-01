@@ -21,11 +21,13 @@ enum ArgType {
 	CountryId,
 	LocalizationPath,
 	OutputPath,
+	PlainText,
 	SourcePath
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Settings {
+	pub output_plaintext: bool,
 	pub localizations: HashSet<PathBuf>,
 	#[serde(skip)]
 	pub sources: HashSet<PathBuf>,
@@ -37,6 +39,23 @@ pub struct Settings {
 fn is_option_format(arg: &str) -> bool {
 	arg.len() == 2 && arg.starts_with('-') ||
 	arg.len() > 2 && arg.starts_with("--")
+}
+
+fn parse_reset(arg: &str, arg_type: &ArgType, settings: &mut Settings)
+	-> Result<(), SettingsError>
+{
+	match arg_type {
+		ArgType::CountryId => { settings.target_countries.clear(); },
+		ArgType::LocalizationPath => { settings.localizations.clear(); },
+		ArgType::PlainText => { settings.output_plaintext = false; },
+		_ => {
+			return Err(SettingsError::InvalidOption {
+				option: String::from(arg)
+			});
+		}
+	}
+
+	Ok(())
 }
 
 fn path_from_exe(path: &str) -> Result<PathBuf, SettingsError> {
@@ -70,7 +89,8 @@ impl Settings {
 			},
 			ArgType::SourcePath => {
 				self.sources.insert(PathBuf::from(arg));
-			}
+			},
+			_ => {}
 		};
 
 		Ok(())
@@ -89,9 +109,14 @@ impl Settings {
 		for arg in args.iter() {
 			if pending_option.is_some() {
 				if is_option_format(arg) {
-					return Err(SettingsError::MissingValue {
-						option: pending_option.unwrap()
-					});
+					println!("iof");
+					if arg == "-r" || arg == "--reset" {
+						parse_reset(arg, &arg_type, &mut settings)?;
+					} else {
+						return Err(SettingsError::MissingValue {
+							option: pending_option.unwrap()
+						})
+					};
 				} else {
 					settings.push_to_settings(&mut arg_type, arg)?;
 					pending_option = None;
@@ -111,11 +136,12 @@ impl Settings {
 						arg_type = ArgType::OutputPath;
 						pending_option = Some(arg.clone());
 					},
-					"--clear" => {
-						if arg_type == ArgType::LocalizationPath {
-							settings.localizations.clear();
-						}
-						pending_option = None;
+					"-p" | "--plain" | "--plaintext" => {
+						settings.output_plaintext = true;
+						arg_type = ArgType::PlainText;
+					},
+					"-r" | "--reset" => {
+						parse_reset(arg, &arg_type, &mut settings)?;
 					},
 					arg => {
 						if is_option_format(arg) {

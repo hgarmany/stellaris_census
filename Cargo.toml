@@ -6,6 +6,8 @@ edition = "2024"
 [dependencies]
 bitflags = { version = "2.13.3", features = ["serde"] }
 jomini = "0.39.3"
+rmp-serde = "1.3.1"
 serde = { version = "1.0.230", features = ["rc"] }
 serde_json = "1.0.157"
 zip = "9.10.1"
+zstd = "0.14.6"
