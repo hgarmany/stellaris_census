@@ -31,7 +31,7 @@ pub struct Settings {
 	pub sources: HashSet<PathBuf>,
 	pub target_countries: HashSet<u32>,
 	#[serde(skip)]
-	output: Option<PathBuf>
+	pub output: Option<PathBuf>
 }
 
 fn is_option_format(arg: &str) -> bool {

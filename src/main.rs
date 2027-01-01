@@ -45,7 +45,12 @@ fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
 		let import = RawSave::import(source)?;
 		//println!("{import:?}");
 		let census = Census::from_raw_save(&import, &localizations, &settings.target_countries);
-		println!("{census:?}");
+		
+		if let Some(output) = &settings.output {
+			census.export(output)?;
+		} else {
+			census.print();
+		}
 	}
 
 	// write to command line or output file
