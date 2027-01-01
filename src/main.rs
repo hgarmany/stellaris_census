@@ -16,10 +16,9 @@ use std::{
 };
 
 use args::Settings;
+use census::Census;
 use jomini_import::RawSave;
-use localization::{
-	LocalizationMap
-};
+use localization::LocalizationMap;
 
 fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
 	if args.len() < 1 {
@@ -45,8 +44,8 @@ fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
 		// ELSE Try Stellaris save import
 		let import = RawSave::import(source)?;
 		//println!("{import:?}");
-		let worlds = import.init_worlds(&localizations);
-		println!("{worlds:?}");
+		let census = Census::from_raw_save(&import, &localizations, &settings.target_countries);
+		println!("{census:?}");
 	}
 
 	// write to command line or output file

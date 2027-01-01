@@ -5,7 +5,7 @@ use serde::{
 	Deserialize
 };
 
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Country {
 	pub c_type: u8,
 	pub capital: u32,
@@ -33,7 +33,7 @@ impl Country {
 		last_update: i32,
 		owned_worlds: HashSet<u32>,
 		owned_systems: HashSet<u32>,
-		species: HashSet<u32>
+		species: Option<HashSet<u32>>
 	) -> Self
 	{
 		Self {
@@ -46,7 +46,7 @@ impl Country {
 			last_update,
 			owned_worlds,
 			owned_systems,
-			species,
+			species: species.unwrap_or_default(),
 		}
 	}
 

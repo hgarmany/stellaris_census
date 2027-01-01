@@ -29,7 +29,7 @@ pub struct Settings {
 	pub localizations: HashSet<PathBuf>,
 	#[serde(skip)]
 	pub sources: HashSet<PathBuf>,
-	target_countries: HashSet<u32>,
+	pub target_countries: HashSet<u32>,
 	#[serde(skip)]
 	output: Option<PathBuf>
 }

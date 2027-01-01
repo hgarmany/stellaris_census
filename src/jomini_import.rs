@@ -32,10 +32,18 @@ use serde::{
 use zip::ZipArchive;
 
 use crate::{
-	census::SharedMap,
+	census::{
+		CensusEntry,
+		CensusSet,
+		Player,
+		SharedMap
+	},
+	country::Country,
 	date::Date,
 	error::SaveReadError,
 	localization::LocalizationMap,
+	species::Species,
+	star::Star,
 	world::{
 		World,
 		WorldType
@@ -362,8 +370,12 @@ struct RawSaveSpeciesCount {
 struct RawSaveColony {
 	colonizing_species: Option<u32>,
 	species_refs: Option<HashSet<u32>>,
-	#[jomini(default, deserialize_with = "deserialize_species_information")]
-	species_information: U32Map<u32>,
+	#[jomini(
+		alias = "species_information",
+		default,
+		deserialize_with = "deserialize_species_information"
+	)]
+	pop_counts: U32Map<u32>,
 	#[jomini(
 		alias = "carrier",
 		default,
@@ -380,7 +392,7 @@ struct RawSaveSystem {
 
 #[derive(Debug, JominiDeserialize)]
 pub struct RawSave {
-	date: Date,
+	pub date: Date,
 	mods: Vec<String>,
 	#[jomini(alias = "player")]
 	players: Vec<RawSavePlayer>,
@@ -402,12 +414,14 @@ pub struct RawSave {
 	station_system_map: U32Map<u32>
 }
 
-struct Player {
-	name: String,
-	country_id: u32
-}
-
 impl RawSave {
+	/**
+	 * Deserializes Stellaris save data and
+	 * packages it in an intermediate format.
+	 *
+	 * @param [in] path Path of the save file
+	 * @returns A RawSave copy of the stored data
+	 */
 	pub fn import(path: &PathBuf) -> Result<RawSave, SaveReadError> {
 		let mut file = File::open(path)
 			.map_err(|source| SaveReadError::new(path, "open", source))?;
@@ -426,7 +440,12 @@ impl RawSave {
 				.map_err(|source| SaveReadError::new(path, "parse", source))
 		}
 	}
-
+	
+	/**
+	 * Compiles all players in the save.
+	 *
+	 * @returns An ordered list of Players
+	 */
 	pub fn init_players(&self) -> Vec<Player> {
 		self.players.iter().filter_map(|player| {
 			Some(Player {
@@ -435,22 +454,28 @@ impl RawSave {
 			})
 		}).collect()
 	}
-
+	
+	/**
+	 * Compiles all worlds in the save.
+	 *
+	 * @param [in] localization Translation map for RawSaveName objects
+	 * @returns A map of mutable World objects
+	 */
 	pub fn init_worlds(&self, localization: &LocalizationMap)
 		-> SharedMap<World>
 	{
 		let date = Date::convert_date_to_epoch_time(&self.date);
-
-		let worlds: SharedMap<World> = self.colonies.iter()
+		
+		// translate RawSaveColony and RawSavePlanet data to World objects
+		self.colonies.iter()
 			.filter_map(|(world_id, world)| {
 				let planet_id = world.planet?;
 				let planet = self.planets.get(&planet_id)?;
 
 				let star_id = planet.system?;
 
-				let name = planet.name.as_ref()
-					.map(|name| localization.resolve_name(name))
-					.unwrap_or(String::from("Unnamed World"));
+				let name = localization.resolve_name(
+					planet.name.as_ref(), "Unnamed World");
 
 				let founding_date = match planet.colonize_date.as_ref() {
 					Some(date) => Date::convert_date_to_epoch_time(date),
@@ -460,6 +485,7 @@ impl RawSave {
 				let class = localization.lookup(&planet.class)
 					.unwrap_or(planet.class.clone());
 
+				// derive WorldType
 				let mut flags = WorldType::default();
 
 				if let Some(raw_flags) = planet.flags.as_ref() {
@@ -504,8 +530,138 @@ impl RawSave {
 						flags
 					)))	
 				))
-			}).collect();
+			}).collect()
+	}
+	
+	/**
+	 * Compiles all stars in the save.
+	 *
+	 * @param [in] localization Translation map for RawSaveName objects
+	 * @returns A map of mutable Star objects
+	 */
+	pub fn init_stars(&self, localization: &LocalizationMap)
+		-> SharedMap<Star>
+	{
+		let date = Date::convert_date_to_epoch_time(&self.date);
+
+		// translate RawSaveSystem data to Star objects
+		self.stars.iter()
+			.filter_map(|(star_id, star)| {
+				let name = localization.resolve_name(
+					star.name.as_ref(), "Unnamed Star");
+				let planets = star.colonies.clone().unwrap_or_default();
+
+				Some((
+					*star_id,
+					Rc::new(RefCell::new(Star::from_save(
+						name,
+						*star_id,
+						planets,
+						date
+					)))	
+				))
+			}).collect()
+	}
+	
+	/**
+	 * Compiles all species in the save.
+	 *
+	 * @param [in] localization Translation map for RawSaveName objects
+	 * @returns A map of mutable Species objects
+	 */
+	pub fn init_species(&self, localization: &LocalizationMap)
+		-> SharedMap<Species>
+	{
+		let date = Date::convert_date_to_epoch_time(&self.date);
 		
-		worlds
+		// translate RawSaveSpecies data to Species objects
+		self.species.iter()
+			.filter_map(|(species_id, species)| {
+				let name = localization.resolve_name(
+					species.name.as_ref(), "Unnamed Species");
+				let homeworld = species.home_planet
+					.and_then(|planet_id| self.planets.get(&planet_id))
+					.and_then(|planet| planet.colony);
+
+				Some((
+					*species_id,
+					Rc::new(RefCell::new(Species::from_save(
+						name,
+						*species_id,
+						species.base_ref,
+						homeworld,
+						date
+					)))	
+				))
+			}).collect()
+	}
+	
+	/**
+	 * Compiles all countries in the save.
+	 *
+	 * @param [in] localization Translation map for RawSaveName objects
+	 * @returns A map of mutable Country objects
+	 */
+	pub fn init_countries(&self, localization: &LocalizationMap)
+		-> SharedMap<Country>
+	{
+		let date = Date::convert_date_to_epoch_time(&self.date);
+		
+		// translate RawSaveCountry data to Country objects
+		self.countries.iter()
+			.filter_map(|(country_id, raw)| {
+				let country = raw.as_ref()?;
+
+				// if a country has no worlds, do not add it to the map
+				let owned_worlds = country.owned_planets.clone()?;
+
+				let name = localization.resolve_name(
+					country.name.as_ref(), "Unnamed Country");
+
+				// match country stations to the systems they claim
+				let owned_systems = country.fleets.iter()
+					.filter_map(|fleet_id|
+						self.station_system_map.get(fleet_id).copied()
+					).collect();
+				
+				Some((
+					*country_id,
+					Rc::new(RefCell::new(Country::new(
+						name,
+						country.capital,
+						country.founder_species_ref,
+						country.built_species_ref,
+						country.starting_system,
+						date,
+						owned_worlds,
+						owned_systems,
+						country.owned_species_ref.clone()
+					)))	
+				))
+			}).collect()
+	}
+
+	/**
+	 * Compile a full set of census entries from all worlds in the save.
+	 *
+	 * @returns A set of distributable pointers to each entry
+	 */
+	pub fn init_entries(&self) -> CensusSet
+	{
+		let date = Date::convert_date_to_epoch_time(&self.date);
+
+		// translate RawSaveColony data to CensusEntry objects
+		self.colonies.iter()
+			.flat_map(|(&colony_id, colony)| {
+				colony.pop_counts.iter().map(move |(&species_id, &count)| {
+					Rc::new(CensusEntry {
+						status: 0,
+						count,
+						date,
+						world: colony_id,
+						species: species_id
+					})
+				})
+			}).collect()
 	}
 }

@@ -3,7 +3,7 @@ use serde::{
 	Deserialize
 };
 
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Species {
 	pub s_type: u8,
 	pub stellaris_id: u32,
@@ -21,16 +21,16 @@ impl Species {
 	pub fn from_save(
 		name: String,
 		stellaris_id: u32,
-		parent: u32,
-		homeworld: u32,
+		parent: Option<u32>,
+		homeworld: Option<u32>,
 		last_update: i32
 	) -> Self
 	{
 		Self {
 			s_type: 0,
 			stellaris_id,
-			parent,
-			homeworld,
+			parent: parent.unwrap_or(u32::MAX),
+			homeworld: homeworld.unwrap_or(u32::MAX),
 			last_update,
 			name,
 			notes: None,

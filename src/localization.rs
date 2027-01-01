@@ -257,7 +257,13 @@ impl LocalizationMap {
 	 * @param [in] name Nested data structure describing name formula
 	 * @returns Localized name string
 	 */
-	pub fn resolve_name(&self, name: &RawSaveName) -> String {
-		self.resolve_name_recursive(name, 0)
+	pub fn resolve_name(
+		&self,
+		name: Option<&RawSaveName>,
+		default: &str
+	) -> String
+	{
+		name.map(|name| self.resolve_name_recursive(name, 0))
+			.unwrap_or(String::from(default))
 	}
 }
