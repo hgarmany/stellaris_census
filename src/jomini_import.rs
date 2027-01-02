@@ -34,8 +34,7 @@ use crate::{
 	census::{
 		CensusEntry,
 		CensusSet,
-		Player,
-		VMap
+		Player
 	},
 	country::{
 		Country,
@@ -46,7 +45,10 @@ use crate::{
 	localization::LocalizationMap,
 	species::Species,
 	star::Star,
-	version::VersionHistory,
+	version::{
+		VersionHistory,
+		VMap
+	},
 	world::{
 		World,
 		WorldType
@@ -55,7 +57,6 @@ use crate::{
 
 type U32Map<T> = HashMap<u32, T>;
 
-#[derive(Debug)]
 pub struct RawSaveOptional<T>(pub Option<T>);
 
 impl<T> RawSaveOptional<T> {
@@ -136,12 +137,12 @@ where
 
 // deserialization of country fleet managers to simple u32 lists
 
-#[derive(Debug, JominiDeserialize)]
+#[derive(JominiDeserialize)]
 struct RawSaveFleetWrapper {
 	fleet: u32
 }
 
-#[derive(Debug, JominiDeserialize)]
+#[derive(JominiDeserialize)]
 struct RawSaveFleetManager {
 	owned_fleets: Option<Vec<RawSaveFleetWrapper>>
 }
@@ -184,7 +185,7 @@ where
 
 // deserialization of planet list
 
-#[derive(Debug, JominiDeserialize)]
+#[derive(JominiDeserialize)]
 struct RawCoordinate {
 	origin: Option<u32>
 }
@@ -200,7 +201,7 @@ where
 	Ok(coordinate.0.and_then(|coordinate| coordinate.origin))
 }
 
-#[derive(Debug, JominiDeserialize)]
+#[derive(JominiDeserialize)]
 struct RawSavePlanets {
 	#[jomini(default)]
 	planet: U32Map<RawSaveOptional<RawSavePlanet>>
@@ -244,17 +245,17 @@ where
 
 // deserialization of station list
 
-#[derive(Debug, JominiDeserialize)]
+#[derive(JominiDeserialize)]
 struct RawSaveFleetCombat {
 	coordinate: Option<RawCoordinate>
 }
 
-#[derive(Debug, JominiDeserialize)]
+#[derive(JominiDeserialize)]
 struct RawSaveFleetProperties {
 	station: Option<bool>
 }
 
-#[derive(Debug, JominiDeserialize)]
+#[derive(JominiDeserialize)]
 struct RawSaveFleet {
 	combat: Option<RawSaveFleetCombat>,
 	properties: Option<RawSaveFleetProperties>
@@ -288,28 +289,26 @@ where
 		.collect())
 }
 
-
-
-#[derive(Debug, JominiDeserialize)]
+#[derive(JominiDeserialize)]
 struct RawSavePlayer {
 	name: Option<String>,
 	country: Option<u32>
 }
 
-#[derive(Debug, JominiDeserialize)]
+#[derive(JominiDeserialize)]
 pub struct RawSaveNameVariable {
 	pub key: String,
 	pub value: RawSaveName
 }
 
-#[derive(Debug, JominiDeserialize)]
+#[derive(JominiDeserialize)]
 pub struct RawSaveName {
 	pub key: String,
 	pub variables: Option<Vec<RawSaveNameVariable>>,
 	pub literal: Option<bool>
 }
 
-#[derive(Debug, JominiDeserialize)]
+#[derive(JominiDeserialize)]
 struct RawSaveSpecies {
 	base_ref: Option<u32>,
 	name: Option<RawSaveName>,
@@ -318,7 +317,7 @@ struct RawSaveSpecies {
 	sapient: Option<bool>
 }
 
-#[derive(Debug, JominiDeserialize)]
+#[derive(JominiDeserialize)]
 struct RawSaveCountry {
 	name: Option<RawSaveName>,
 	capital: Option<u32>,
@@ -338,7 +337,7 @@ struct RawSaveCountry {
 	owned_species_ref: Option<HashSet<u32>>
 }
 
-#[derive(Debug, JominiDeserialize)]
+#[derive(JominiDeserialize)]
 struct RawPlanetFlags {
 	habitat: Option<u32>,
 	megastructure: Option<u32>,
@@ -346,7 +345,7 @@ struct RawPlanetFlags {
 	pre_sapient_planet: Option<u32>
 }
 
-#[derive(Debug, JominiDeserialize)]
+#[derive(JominiDeserialize)]
 struct RawSavePlanet {
 	colony: Option<u32>,
 	#[jomini(alias = "planet_class")]
@@ -364,12 +363,12 @@ struct RawSavePlanet {
 	flags: Option<RawPlanetFlags>
 }
 
-#[derive(Debug, JominiDeserialize)]
+#[derive(JominiDeserialize)]
 struct RawSaveSpeciesCount {
 	num_pops: u32
 }
 
-#[derive(Debug, JominiDeserialize)]
+#[derive(JominiDeserialize)]
 struct RawSaveColony {
 	colonizing_species: Option<u32>,
 	species_refs: Option<HashSet<u32>>,
@@ -387,13 +386,13 @@ struct RawSaveColony {
 	planet: Option<u32>,
 }
 
-#[derive(Debug, JominiDeserialize)]
+#[derive(JominiDeserialize)]
 struct RawSaveSystem {
 	name: Option<RawSaveName>,
 	colonies: Option<HashSet<u32>>,
 }
 
-#[derive(Debug, JominiDeserialize)]
+#[derive(JominiDeserialize)]
 pub struct RawSave {
 	pub date: Date,
 	mods: Vec<String>,

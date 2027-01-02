@@ -25,7 +25,7 @@ enum ArgType {
 	SourcePath
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 pub struct Settings {
 	pub output_plaintext: bool,
 	pub localizations: HashSet<PathBuf>,
@@ -109,7 +109,6 @@ impl Settings {
 		for arg in args.iter() {
 			if pending_option.is_some() {
 				if is_option_format(arg) {
-					println!("iof");
 					if arg == "-r" || arg == "--reset" {
 						parse_reset(arg, &arg_type, &mut settings)?;
 					} else {

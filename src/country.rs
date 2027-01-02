@@ -7,14 +7,14 @@ use serde::{
 
 use crate::version::VersionedData;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub enum CountryType {
 	Default,
 	HiveMind,
 	Machines
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Country {
 	pub c_type: CountryType,
 	pub capital: u32,

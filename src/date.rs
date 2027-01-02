@@ -14,7 +14,7 @@ const STELLARIS_EPOCH_YEAR: i32 = 2200;
 const DAYS_IN_YEAR: i32 = 360;
 const DAYS_IN_MONTH: i32 = 30;
 
-#[derive(Debug, Clone, Copy, Eq, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd)]
 pub struct Date {
 	pub year: i32,
 	pub month: u8,

@@ -7,7 +7,7 @@ use serde::{
 
 use crate::version::VersionedData;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Star {
 	pub s_type: u8,
 	pub stellaris_id: u32,

@@ -18,6 +18,7 @@ use std::{
 
 use args::Settings;
 use census::Census;
+use error::SourceError;
 use jomini_import::RawSave;
 use localization::LocalizationMap;
 
@@ -39,14 +40,23 @@ fn run(args: Vec<String>) -> Result<(), Box<dyn Error>> {
 	let mut census = Census::default();
 	
 	for source in settings.sources.iter() {
-		// IF Census can import directly, then do so
+		// try direct Census import
+		let import = match Census::import(source) {
+			Ok(import) => import,
+			Err(census_err) => {
+				// try Stellaris save import
+				match RawSave::import(source) {
+					Ok(save) => Census::from_raw_save(
+						&save, &localizations, &settings.target_countries),
+					Err(save_err) => {
+						return Err(Box::new(SourceError::new(
+							census_err, save_err)));
+					}
+				}
+			}
+		};
 
-		// ELSE Try Stellaris save import
-		let import = RawSave::import(source)?;
-		//println!("{import:?}");
-		census = Census::from_raw_save(
-			&import, &localizations, &settings.target_countries);
-		
+		census.merge(import);
 	}
 
 	// apply settings changes

@@ -1,7 +1,8 @@
 use std::{
 	collections::{
 		HashMap,
-		HashSet
+		HashSet,
+		hash_map::Entry
 	},
 	io::{
 		self,
@@ -25,17 +26,49 @@ use crate::{
 	localization::LocalizationMap,
 	species::Species,
 	star::Star,
-	version::VersionHistory,
+	version::{
+		VersionHistory,
+		VMap
+	},
 	world::World
 };
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+/**
+ * Generic handler for updating a map with data from another.
+ * 
+ * @param [in, out] target Map receiving new data
+ * @param [in] other Map donating its data to the target
+ * @param collision_func A function for handling key collisions by entry
+ */
+fn update_map<T, F>(
+	target: &mut HashMap<u32, T>,
+	other: HashMap<u32, T>,
+	collision_func: F
+)
+where
+	F: Fn(&mut T, T)
+{
+	for (key, other_entry) in other {
+		match target.entry(key) {
+			Entry::Vacant(entry) => {
+				// target receives copies of all entries it has no key for
+				entry.insert(other_entry);
+			},
+			Entry::Occupied(mut entry) => {
+				// pass a function to handle a key collision
+				collision_func(entry.get_mut(), other_entry);
+			}
+		}
+	}
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Player {
 	pub name: String,
 	pub country_id: u32
 }
 
-#[derive(Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
+#[derive(Eq, Hash, PartialEq, Serialize, Deserialize)]
 pub struct CensusEntry {
 	pub status: u8,
 	pub count: u32,
@@ -45,10 +78,9 @@ pub struct CensusEntry {
 	pub species: u32
 }
 
-pub type VMap<T> = HashMap<u32, VersionHistory<T>>;
 pub type CensusSet = HashSet<Rc<CensusEntry>>;
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 pub struct Census {
 	date: Date,
 	players: Vec<Player>,
@@ -122,6 +154,38 @@ impl Census {
 	}
 
 	/**
+	 * Combine two Census objects into one.
+	 *
+	 * @param [in] other Census to be merged onto this one
+	 */
+	pub fn merge(&mut self, mut other: Census) {
+		self.players.append(&mut other.players);
+		self.players.sort_unstable();
+		self.players.dedup();
+
+		// import updates to persistent Census subjects, integrating into
+		// subject versioning
+		update_map(&mut self.worlds, other.worlds, VersionHistory::join);
+		update_map(&mut self.stars, other.stars, VersionHistory::join);
+		update_map(&mut self.species, other.species, VersionHistory::join);
+		update_map(&mut self.countries, other.countries, VersionHistory::join);
+
+		// import census entries
+		let limit_entry_date = |target: &mut CensusSet, other: CensusSet| {
+			target.extend(other);
+		};
+
+		update_map(
+			&mut self.country_census_map,
+			other.country_census_map,
+			limit_entry_date
+		);
+
+		self.date = other.date;
+		self.entries = other.entries;
+	}
+
+	/**
 	 * Deserialize the contents of a file into complete Census data.
 	 * 
 	 * @param [in] in_path Path of the file to be read from
@@ -179,7 +243,7 @@ impl Census {
 	 * Print to the command line the country-mapped pop counts in the census.
 	 */
 	pub fn print(&self) {
-		println!("Date: {}", self.date.to_string());
+		let mut print_date = true;
 
 		for player in self.players.iter() {
 			let Some(country) = self.countries.get(&player.country_id) else {
@@ -188,6 +252,11 @@ impl Census {
 				continue;
 			};
 			let country = country.current();
+
+			if print_date {
+				println!("Date: {}", self.date.to_string());
+				print_date = false;
+			}
 
 			// print player header
 			println!("Player #{}: {}, {}",

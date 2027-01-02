@@ -14,14 +14,13 @@ use crate::{
 
 const ENGLISH: &'static str = "english";
 
-#[derive(Debug)]
 struct LocalizationEntry {
 	source: usize,
 	root_priority: usize,
 	value: String
 }
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct LocalizationMap {
 	sources: Vec<PathBuf>,
 	map: HashMap<String, Vec<LocalizationEntry>>

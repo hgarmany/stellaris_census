@@ -59,6 +59,30 @@ impl SaveReadError {
 }
 
 #[derive(Debug)]
+pub struct SourceError {
+	census_source: io::Error,
+	save_source: SaveReadError
+}
+
+impl fmt::Display for SourceError {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		write!(f, "could not import source: {}, {}",
+			self.census_source, self.save_source)
+	}
+}
+
+impl Error for SourceError {}
+
+impl SourceError {
+	pub fn new(census_source: io::Error, save_source: SaveReadError) -> Self {
+		Self {
+			census_source,
+			save_source
+		}
+	}
+}
+
+#[derive(Debug)]
 pub(crate) enum SettingsError {
 	CurrentExe { source: io::Error },
 	InvalidCountryId { value: String },
